@@ -22,6 +22,9 @@ services:
       # The volume of Deck: deck.db, the home of pi (HOME=/data/home, so the
       # agentDir is data/deck/home/.pi/agent), sessions and slots.
       - ../data/deck:/data
+      # The Instance's workspaces (an admin's task Sessions). By default a folder of
+      # the volume above; set RINTHEL_WORKSPACES_DIR to work on a folder of the host.
+      - ${RINTHEL_WORKSPACES_DIR:-../data/deck/workspaces}:/data/workspaces
       # Certificates, when you have them. Empty by default.
       - ${PORTAL_TLS_DIR:-/dev/null}:/certs:ro
     environment:

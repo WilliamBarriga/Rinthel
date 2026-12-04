@@ -16,6 +16,7 @@ Deck is the Instance's web portal. It runs as a managed service from the root co
 | `DECK_DB_JOURNAL_MODE` | `wal` | `delete` where WAL cannot work on the bind mount (Windows). |
 | `DECK_SLOTS_MAX_GB` | `20` | What the Sessions' saved slots of the local LLM may hold in all; past it the least recently used are deleted. |
 | `WORKSPACE_ROOT` | `/data/workspaces` | The Instance's workspaces, where an admin opens task Sessions. |
+| `RINTHEL_WORKSPACES_DIR` | `data/deck/workspaces` | The host folder mounted as the Instance's workspaces. Set it to an absolute path to let an admin's task Sessions work on folders of the host; each direct subfolder is a workspace. A member's workspaces are not affected. |
 | `PORTAL_EVENT_RETENTION_DAYS` | `90` | How long a Session's event log keeps what pi emitted. |
 | `PORTAL_TLS_CERT`, `PORTAL_TLS_KEY` | empty | Serve Deck over HTTPS when both are set and exist. |
 | `PUID`, `PGID` | `1000` | The container user, so what Deck writes under `data/deck` stays the host user's. INSTALL writes the host user's ids on Linux. |
