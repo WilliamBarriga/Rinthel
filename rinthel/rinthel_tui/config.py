@@ -188,6 +188,11 @@ class LlamaConfig:
     cache_reuse: int
     cache_ram: int
     load_mode: str
+    # Optional, empty = flag not in the argv (``services.py::_llama_argv``).
+    # ``--lazy-mode`` reads some tensors on demand (Qwen4's per-layer n-gram
+    # table); ``-ot`` pins tensors to a buffer (``per_layer_token_embd=CPU``).
+    lazy_mode: str
+    override_tensor: str
     # The MTP (speculative decoding) mode when the active Local model turns
     # it on (``mtp`` in its catalog entry); with ``mtp`` off the argv starts
     # with ``--spec-type none`` without looking at this value (see
@@ -223,6 +228,8 @@ LLAMA_FIELDS: list[Field] = [
     Field("cache_reuse", "RINTHEL_CACHE_REUSE", int, 256, group="cache"),
     Field("cache_ram", "RINTHEL_CACHE_RAM", int, -1, group="cache"),
     Field("load_mode", "RINTHEL_LOAD_MODE", str, "mlock", group="general"),
+    Field("lazy_mode", "RINTHEL_LAZY_MODE", str, "", group="general"),
+    Field("override_tensor", "RINTHEL_OVERRIDE_TENSOR", str, "", group="compute"),
     Field("spec_type", "RINTHEL_SPEC_TYPE", str, "draft-mtp", group="speculative"),
     Field("spec_draft_n_max", "RINTHEL_SPEC_DRAFT_N_MAX", int, 2, group="speculative"),
     Field("cache_type_k", "RINTHEL_CACHE_TYPE_K", str, "f16", group="cache"),
@@ -587,7 +594,28 @@ class RinthelConfig:
             warnings.append(self.model_warning)
         warnings.extend(self.voice_warnings)
         warnings.extend(self._mtp_warnings())
+        warnings.extend(self._lazy_mode_warnings())
         return warnings
+
+    def _lazy_mode_warnings(self) -> list[str]:
+        """``--lazy-mode`` takes ``on``/``auto``/``off`` and ``on`` reads from
+        the mmap (``common/arg.cpp`` of llama.cpp): anything else makes
+        llama-server exit at boot or ignores the flag. Warnings, not errors,
+        like the MTP ones."""
+        llama = self.model_llama()
+        if not llama.lazy_mode:
+            return []
+        if llama.lazy_mode not in ("on", "auto", "off"):
+            return [
+                f"RINTHEL_LAZY_MODE={llama.lazy_mode}: llama.cpp solo acepta on, auto u off — "
+                "llama-server no arranca con otro valor"
+            ]
+        if llama.lazy_mode == "on" and "mmap" not in llama.load_mode:
+            return [
+                f"RINTHEL_LAZY_MODE=on con RINTHEL_LOAD_MODE={llama.load_mode}: --lazy-mode on "
+                "requiere mmap — usá RINTHEL_LOAD_MODE=mmap"
+            ]
+        return []
 
     def _mtp_warnings(self) -> list[str]:
         """Warnings for the MTP combos that the ``test-tarkAIrk``
@@ -722,6 +750,25 @@ def with_voice_from_instance(cfg: RinthelConfig) -> RinthelConfig:
     return replace(cfg, **models, voice_warnings=tuple(warnings))
 
 
+def with_install_from_instance(cfg: RinthelConfig) -> RinthelConfig:
+    """``cfg`` with what INSTALL generates when it is missing, re-read from the
+    Instance: the secrets and the host exec token of the ``.env`` and the
+    active Local model. Only what ``cfg`` lacks is taken, as INSTALL only
+    writes what is missing. Without this the daemon that ran the first INSTALL
+    of an Instance keeps an empty panel secret and cannot sign a login."""
+    env = {**cfg.instance.env_file(), **os.environ}
+    secrets = replace(
+        cfg.secrets,
+        **{attr: getattr(cfg.secrets, attr) or _str_env(name, "", env) for attr, name in SECRET_ENVS.items()},
+    )
+    token = cfg.hostexecd.token or _str_env(HOSTEXECD_TOKEN_ENV, "", env).strip()
+    updated = replace(cfg, secrets=secrets, hostexecd=replace(cfg.hostexecd, token=token))
+    if updated.local_model is not None:
+        return updated
+    active = resolve(JsonCatalog(cfg.instance.models_catalog_path), TomlActiveModels(cfg.instance.instance_toml_path), "llm")
+    return replace(updated, local_model=active.model, model_warning=active.warning)
+
+
 def default_config(instance: Instance, *, platform: Platform) -> RinthelConfig:
     """Config built from the ``.env`` of ``instance``, read from the file on
     every call (no ``load_dotenv`` at import time). The shell's ``RINTHEL_*``
@@ -750,23 +797,4 @@ def default_config(instance: Instance, *, platform: Platform) -> RinthelConfig:
         platform=platform,
         local_model=active.model,
         model_warning=active.warning,
-def with_install_from_instance(cfg: RinthelConfig) -> RinthelConfig:
-    """``cfg`` with what INSTALL generates when it is missing, re-read from the
-    Instance: the secrets and the host exec token of the ``.env`` and the
-    active Local model. Only what ``cfg`` lacks is taken, as INSTALL only
-    writes what is missing. Without this the daemon that ran the first INSTALL
-    of an Instance keeps an empty panel secret and cannot sign a login."""
-    env = {**cfg.instance.env_file(), **os.environ}
-    secrets = replace(
-        cfg.secrets,
-        **{attr: getattr(cfg.secrets, attr) or _str_env(name, "", env) for attr, name in SECRET_ENVS.items()},
-    )
-    token = cfg.hostexecd.token or _str_env(HOSTEXECD_TOKEN_ENV, "", env).strip()
-    updated = replace(cfg, secrets=secrets, hostexecd=replace(cfg.hostexecd, token=token))
-    if updated.local_model is not None:
-        return updated
-    active = resolve(JsonCatalog(cfg.instance.models_catalog_path), TomlActiveModels(cfg.instance.instance_toml_path), "llm")
-    return replace(updated, local_model=active.model, model_warning=active.warning)
-
-
     ))

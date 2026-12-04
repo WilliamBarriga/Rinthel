@@ -141,3 +141,21 @@ def test_a_voice_service_runs_only_with_its_active_key_on_linux(cfg, service, mo
     assert not definition.enabled_of(dataclasses.replace(with_local_model(cfg, model), platform="windows"))
     assert definition in services.LOCAL_SERVICES
     assert services.MODEL_SERVICES[model.capability] is definition
+
+
+def test_lazy_mode_and_override_tensor_are_left_out_when_empty(cfg):
+    cfg = dataclasses.replace(cfg, llama=dataclasses.replace(cfg.llama, lazy_mode="", override_tensor=""))
+    argv = _llama_argv(cfg)
+    assert "--lazy-mode" not in argv
+    assert "-ot" not in argv
+
+
+def test_lazy_mode_and_override_tensor_reach_the_argv_when_set(cfg):
+    # Qwen4: tabla n-gram (per_layer_token_embd) leída on-demand y fijada a
+    # CPU (test-tarkAIrk/logs/35).
+    cfg = dataclasses.replace(
+        cfg, llama=dataclasses.replace(cfg.llama, lazy_mode="on", override_tensor="per_layer_token_embd=CPU")
+    )
+    argv = _llama_argv(cfg)
+    assert _flag_value(argv, "--lazy-mode") == "on"
+    assert _flag_value(argv, "-ot") == "per_layer_token_embd=CPU"
