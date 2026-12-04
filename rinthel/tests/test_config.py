@@ -131,6 +131,27 @@ def test_validate_warns_when_the_model_turns_mtp_on_but_spec_type_is_none(cfg):
     assert any("queda apagado" in w for w in contradictory.validate())
 
 
+# ── --lazy-mode: valid values and mmap ────────────────────────────────
+
+
+def _lazy(cfg, **llama):
+    return dataclasses.replace(cfg, llama=dataclasses.replace(cfg.llama, **llama))
+
+
+def test_validate_does_not_warn_about_lazy_mode_when_empty_or_on_with_mmap(cfg):
+    for llama in ({"lazy_mode": ""}, {"lazy_mode": "on", "load_mode": "mmap"}):
+        assert not any("LAZY_MODE" in w for w in _lazy(cfg, **llama).validate())
+
+
+def test_validate_warns_on_an_unknown_lazy_mode(cfg):
+    assert any("solo acepta on, auto u off" in w for w in _lazy(cfg, lazy_mode="yes").validate())
+
+
+def test_validate_warns_when_lazy_mode_on_is_not_on_mmap(cfg):
+    warnings = _lazy(cfg, lazy_mode="on", load_mode="mlock").validate()
+    assert any("requiere mmap" in w for w in warnings)
+
+
 def test_a_model_override_tunes_its_own_sampling(cfg):
     model = dataclasses.replace(cfg.local_model, overrides={"temperature": 0.6, "top_k": 40})
     tuned = dataclasses.replace(cfg, local_model=model).model_llama()

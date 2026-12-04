@@ -5,7 +5,9 @@ COPY package.json package-lock.json ./
 COPY shared/canvas-catalog/package.json shared/canvas-catalog/
 COPY server/package.json server/
 COPY web/package.json web/
-RUN npm ci
+# No install scripts: `npm ci` otherwise runs node-gyp on better-sqlite3, which fails without a
+# Python in this image. Its prebuilt binary comes in the package, so nothing is left to compile.
+RUN npm ci --ignore-scripts
 COPY shared shared
 COPY server server
 COPY web web
@@ -19,13 +21,15 @@ COPY package.json package-lock.json ./
 COPY shared/canvas-catalog/package.json shared/canvas-catalog/
 COPY server/package.json server/
 COPY web/package.json web/
-RUN npm ci --omit=dev -w @deck/server
+RUN npm ci --omit=dev -w @deck/server --ignore-scripts
 
 FROM node:22-slim
 WORKDIR /app
 COPY --from=deps /app/node_modules node_modules
 COPY --from=deps /app/package.json package.json
 COPY server/package.json server/
+# What npm could not hoist to the root (the server's own major of a package the web also uses).
+COPY --from=deps /app/server/node_modules server/node_modules
 # The server's workspace dependencies: the canvas catalog (linked from node_modules) and the shared rules it imports built.
 COPY shared/canvas-catalog/package.json shared/canvas-catalog/
 COPY --from=build /app/shared/canvas-catalog/dist shared/canvas-catalog/dist

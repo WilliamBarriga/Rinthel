@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from rinthel_tui.api.access import service
 from rinthel_tui.api.deps import get_lifecycle
 from rinthel_tui.api.lifecycle.dtos import InstallRequest, ServiceOutcome
-from rinthel_tui.config import with_voice_from_instance
+from rinthel_tui.config import with_install_from_instance, with_voice_from_instance
 from rinthel_tui.lifecycle.commands import Lifecycle, LifecycleBusy
 from rinthel_tui.lifecycle.domain.types import UnitOutcome
 
@@ -49,11 +49,14 @@ async def reload(lifecycle: Lifecycle = Depends(get_lifecycle)):
 
 @router.post("/install", response_model=Results, dependencies=[Depends(service)])
 async def install(request: Request, body: InstallRequest | None = None, lifecycle: Lifecycle = Depends(get_lifecycle)):
-    """``{"voice": true}`` is INSTALL ``--voice`` (opt-in): afterwards the live
-    ``cfg`` takes the voice models INSTALL left active, so routing and the
-    next boot or reload see them."""
+    """Afterwards the live ``cfg`` takes what INSTALL generated (secrets, host
+    exec token, the active Local model), so a login and the next boot work
+    without restarting the daemon. ``{"voice": true}`` is INSTALL ``--voice``
+    (opt-in): the live ``cfg`` also takes the voice models INSTALL left
+    active, so routing and the next boot or reload see them."""
     voice = body is not None and body.voice
     results = await _run(lambda: lifecycle.install(voice=voice))
+    request.app.state.cfg = with_install_from_instance(request.app.state.cfg)
     if voice:
         request.app.state.cfg = with_voice_from_instance(request.app.state.cfg)
     return results

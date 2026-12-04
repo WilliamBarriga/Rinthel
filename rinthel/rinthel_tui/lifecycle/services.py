@@ -56,6 +56,11 @@ def _llama_argv(cfg: RinthelConfig) -> list[str]:
         "--cache-type-k", llama.cache_type_k,
         "--cache-type-v", llama.cache_type_v,
     ]
+    # Optional, only when set (empty keeps the Validated profile argv as is).
+    if llama.lazy_mode:
+        argv += ["--lazy-mode", llama.lazy_mode]
+    if llama.override_tensor:
+        argv += ["-ot", llama.override_tensor]
     # --mmproj is omitted with MTP: llama.cpp does not support it together
     # with spec decoding. The catalog entry does not change; only the flag is skipped.
     if model.mmproj is not None and not model.mtp:
