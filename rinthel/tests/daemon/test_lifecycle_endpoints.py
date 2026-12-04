@@ -69,6 +69,41 @@ def test_install_with_voice_brings_the_new_voice_models_into_the_live_config(app
     assert route["url"] == f"http://{daemon_cfg.deck.host_address}:{daemon_cfg.whisper.port}"
 
 
+def test_install_brings_the_secrets_it_generated_into_the_live_config(app, client, service_headers, daemon_cfg):
+    import dataclasses
+
+    # The first INSTALL of an Instance: the daemon started before the panel secret existed.
+    app.state.cfg = dataclasses.replace(daemon_cfg, secrets=dataclasses.replace(daemon_cfg.secrets, panel=""))
+    daemon_cfg.instance.env_path.write_text("RINTHEL_PANEL_SECRET=generated-by-install\nRINTHEL_HOSTEXECD_TOKEN=tok\n")
+
+    client.post("/install", headers=service_headers)
+
+    assert app.state.cfg.secrets.panel == "generated-by-install"
+    # What the daemon already had is not replaced by the file.
+    assert app.state.cfg.secrets.service == daemon_cfg.secrets.service
+    assert app.state.cfg.hostexecd.token == (daemon_cfg.hostexecd.token or "tok")
+
+
+def test_install_brings_the_local_model_it_left_active_into_the_live_config(app, client, service_headers, daemon_cfg):
+    from rinthel_tui.models.adapters.json_catalog import write_catalog
+    from rinthel_tui.models.adapters.toml_active import TomlActiveModels
+    from rinthel_tui.models.domain.types import LocalModel
+
+    import dataclasses
+
+    # The first INSTALL of an Instance: the daemon started with no active Local model.
+    app.state.cfg = dataclasses.replace(daemon_cfg, local_model=None)
+    instance = daemon_cfg.instance
+    gguf = instance.root / "model.gguf"
+    gguf.write_bytes(b"GGUF")
+    write_catalog(instance.models_catalog_path, [LocalModel("default", "Default", "llm", gguf, 8192)])
+    TomlActiveModels(instance.instance_toml_path).set("llm", "default")
+
+    client.post("/install", headers=service_headers)
+
+    assert app.state.cfg.local_model.id == "default"
+
+
 @pytest.mark.parametrize("command", COMMANDS)
 def test_lifecycle_command_rejects_a_caller_without_the_service_secret(client, command):
     assert client.post(f"/{command}").status_code == 401

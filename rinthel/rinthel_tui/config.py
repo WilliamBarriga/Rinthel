@@ -750,4 +750,23 @@ def default_config(instance: Instance, *, platform: Platform) -> RinthelConfig:
         platform=platform,
         local_model=active.model,
         model_warning=active.warning,
+def with_install_from_instance(cfg: RinthelConfig) -> RinthelConfig:
+    """``cfg`` with what INSTALL generates when it is missing, re-read from the
+    Instance: the secrets and the host exec token of the ``.env`` and the
+    active Local model. Only what ``cfg`` lacks is taken, as INSTALL only
+    writes what is missing. Without this the daemon that ran the first INSTALL
+    of an Instance keeps an empty panel secret and cannot sign a login."""
+    env = {**cfg.instance.env_file(), **os.environ}
+    secrets = replace(
+        cfg.secrets,
+        **{attr: getattr(cfg.secrets, attr) or _str_env(name, "", env) for attr, name in SECRET_ENVS.items()},
+    )
+    token = cfg.hostexecd.token or _str_env(HOSTEXECD_TOKEN_ENV, "", env).strip()
+    updated = replace(cfg, secrets=secrets, hostexecd=replace(cfg.hostexecd, token=token))
+    if updated.local_model is not None:
+        return updated
+    active = resolve(JsonCatalog(cfg.instance.models_catalog_path), TomlActiveModels(cfg.instance.instance_toml_path), "llm")
+    return replace(updated, local_model=active.model, model_warning=active.warning)
+
+
     ))
